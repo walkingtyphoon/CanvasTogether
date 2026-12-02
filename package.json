@@ -1,9 +1,28 @@
 {
-  "name": "tongtu",
-  "version": "0.1.0",
+  "name": "canvas-together",
+  "version": "0.2.1",
   "private": true,
-  "description": "同图 — a shared flowchart workspace for people and AI",
+  "description": "Canvas Together — a shared flowchart workspace for people and AI",
   "scripts": {
-    "test": "node tests/prototype.cjs && node tests/workspace.cjs"
-  }
+    "test": "node tests/prototype.cjs && node tests/workspace.cjs && node --test tests/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "check:package": "node scripts/check-package.mjs && node scripts/check-runtime.mjs",
+    "test:browser": "playwright test",
+    "install:local": "node scripts/install-local.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@openai/mcp-extensions": "0.2.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "esbuild": "0.28.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0"
 }

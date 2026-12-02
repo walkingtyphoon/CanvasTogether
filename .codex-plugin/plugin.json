@@ -1,0 +1,21 @@
+{
+  "name": "canvas-together",
+  "version": "0.2.1",
+  "description": "Project flowcharts and targeted AI annotations backed by local .ctc files.",
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json",
+  "interface": {
+    "displayName": "Canvas Together",
+    "shortDescription": "Project diagrams with AI",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": "Create or open a module diagram for the current project.",
+    "logo": "./assets/canvas-together-icon-v1.png",
+    "composerIcon": "./assets/canvas-together-icon-v1.png"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0"
+}

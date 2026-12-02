@@ -2,4 +2,15 @@
 work/
 node_modules/
 *.log
+workspace.ctc
 workspace.tongtu
+dist/
+test-results/
+playwright-report/
+*.ctc.lock
+*.ctc.*.tmp
+
+# Local credentials must never be published.
+.env
+.env.*
+!.env.example

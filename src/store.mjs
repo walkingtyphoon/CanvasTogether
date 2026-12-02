@@ -1,0 +1,26 @@
+import { constants } from 'node:fs';
+import { open,realpath,stat,lstat,rename,unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID,createHash } from 'node:crypto';
+import { snapshotSchema,emptyGraph,applyOperations } from './model.mjs';
+export class WorkspaceError extends Error{constructor(code,message){super(message);this.code=code}}
+const MAX_BYTES=4*1024*1024;
+const hash=text=>createHash('sha256').update(text).digest('hex');
+export function parseDocument(text){if(Buffer.byteLength(text)>MAX_BYTES)throw new WorkspaceError('INVALID','Workspace exceeds 4 MiB');let d;try{d=JSON.parse(text)}catch{throw new WorkspaceError('INVALID','Workspace is not valid JSON; original file was not changed')}
+ if(!['canvas-together-configuration','tongtu-workspace'].includes(d?.format)||d.version!==1||d.revision!==undefined&&(!Number.isSafeInteger(d.revision)||d.revision<0))throw new WorkspaceError('INVALID','Unsupported workspace format/version/revision');
+ const snapshot=snapshotSchema.parse(d);return {format:'canvas-together-configuration',version:1,revision:d.revision??0,title:typeof d.title==='string'?d.title.slice(0,300):'Project diagram',updatedAt:typeof d.updatedAt==='string'?d.updatedAt:new Date().toISOString(),...snapshot}}
+async function readFileSafe(file){const handle=await open(file,constants.O_RDONLY|(constants.O_NOFOLLOW||0));try{const info=await handle.stat();if(!info.isFile()||info.size>MAX_BYTES)throw new WorkspaceError('INVALID','Expected a regular workspace file below 4 MiB');return await handle.readFile('utf8')}finally{await handle.close()}}
+export class WorkspaceStore{
+ sessions=new Map();
+ async openProject(projectPath,{create=false,fileName='workspace.ctc'}={}){if(!path.isAbsolute(projectPath))throw new WorkspaceError('PATH','An explicit absolute project path is required');if(path.basename(fileName)!==fileName||!fileName.endsWith('.ctc'))throw new WorkspaceError('PATH','File must be a .ctc directly in the selected project');const root=await realpath(projectPath);if(!(await stat(root)).isDirectory())throw new WorkspaceError('PATH','Project must be an existing directory');const file=path.join(root,fileName);
+ try{const info=await lstat(file);if(info.isSymbolicLink()||!info.isFile())throw new WorkspaceError('PATH','Workspace symlinks and non-files are refused')}catch(e){if(e.code!=='ENOENT')throw e;if(!create)throw new WorkspaceError('NOT_FOUND','No workspace.ctc yet. Ask AI to initialize this project.');const d={format:'canvas-together-configuration',version:1,revision:0,title:path.basename(root),updatedAt:new Date().toISOString(),graph:emptyGraph()};let h;try{h=await open(file,'wx',0o600);await h.writeFile(JSON.stringify(d,null,2)+'\n');await h.sync()}catch(error){if(error.code!=='EEXIST')throw error}finally{await h?.close()}}
+ const sessionId=randomUUID();this.sessions.set(sessionId,{root,file});try{return await this.read(sessionId)}catch(error){this.sessions.delete(sessionId);throw error}}
+ session(id){const s=this.sessions.get(id);if(!s)throw new WorkspaceError('SESSION','Unknown session. Reopen the canvas with its project path.');return s}
+ async read(sessionId){const s=this.session(sessionId);const raw=await readFileSafe(s.file);return {sessionId,projectPath:s.root,filePath:s.file,contentHash:hash(raw),document:parseDocument(raw)}}
+ async save(sessionId,{expectedRevision,expectedHash,snapshot}){const s=this.session(sessionId);const parsed=snapshotSchema.parse(snapshot);const lock=s.file+'.lock';let lockHandle,temp;
+ try{try{lockHandle=await open(lock,'wx',0o600)}catch(e){if(e.code==='EEXIST')throw new WorkspaceError('BUSY','Another writer holds the workspace lock. Retry after it finishes.');throw e}const current=await this.read(sessionId);if(current.document.revision!==expectedRevision||current.contentHash!==expectedHash)throw new WorkspaceError('CONFLICT','Workspace changed. Read the latest version and reapply your changes; nothing was overwritten.');
+ const document={...current.document,...parsed,revision:current.document.revision+1,updatedAt:new Date().toISOString()};const content=JSON.stringify(document,null,2)+'\n';if(Buffer.byteLength(content)>MAX_BYTES)throw new WorkspaceError('INVALID','Workspace exceeds 4 MiB');temp=s.file+'.'+randomUUID()+'.tmp';const out=await open(temp,'wx',0o600);try{await out.writeFile(content);await out.sync()}finally{await out.close()}
+ if(hash(await readFileSafe(s.file))!==current.contentHash)throw new WorkspaceError('CONFLICT','Workspace changed during save; nothing was overwritten.');await rename(temp,s.file);temp=null;return {sessionId,projectPath:s.root,filePath:s.file,contentHash:hash(content),document};
+ }finally{if(temp)await unlink(temp).catch(()=>{});if(lockHandle){await lockHandle.close();await unlink(lock).catch(()=>{})}}}
+ async patch(sessionId,expectedRevision,expectedHash,operations){const current=await this.read(sessionId);const graph=applyOperations(current.document.graph,operations);const draft=current.document.annotationDraft;const targets=new Set([...graph.nodes,...graph.edges].map(o=>o.id));return this.save(sessionId,{expectedRevision,expectedHash,snapshot:{...current.document,graph,...(draft?{annotationDraft:{...draft,target:targets.has(draft.target)?draft.target:null}}:{})}})}
+}

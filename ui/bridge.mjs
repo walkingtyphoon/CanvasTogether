@@ -1,0 +1,33 @@
+import { App,applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
+import { OpenAIExtensions } from '@openai/mcp-extensions/app';
+import { CanvasSync } from './sync.mjs';
+import { snapshotSchema } from '../src/model.mjs';
+const api=window.CanvasTogether;
+const app=new App({name:'Canvas Together',version:'0.2.1'},{tools:{}});
+const extensions=new OpenAIExtensions(app);
+let bound=false,saveTimer,pollTimer,selectionTimer,stopped=false,initial=null,invalidDraft=false,statusTexts=null;
+const en=()=>document.documentElement.lang.startsWith('en');
+const label=(zh,english)=>en()?english:zh;
+const status=(zh,english=zh)=>{statusTexts={zh,english};document.querySelector('#saveState').textContent=en()?english:zh};
+function failure(error){const banner=document.querySelector('#syncNotice');banner.hidden=false;banner.querySelector('p').textContent=label('同步未完成，修改仍保留在画板中：','Sync incomplete; your edits remain on the canvas: ')+error.message;status('未保存 · 请先保留修改或重新载入','Unsaved · Keep your edits or reload')}
+function setBound(value){bound=value;api.setBound(value);document.querySelector('#unboundNotice').hidden=value}
+function unpack(result){if(result.isError||result.structuredContent?.error){const detail=result.structuredContent?.error;const e=Error(detail?.message||result.content?.find(c=>c.type==='text')?.text||'MCP tool failed');e.code=detail?.code;throw e}return result.structuredContent}
+const sync=new CanvasSync({
+ read:async current=>unpack(await app.callServerTool({name:'read_canvas',arguments:{sessionId:current.sessionId}})),
+ save:async(current,snapshot)=>unpack(await app.callServerTool({name:'save_canvas',arguments:{sessionId:current.sessionId,expectedRevision:current.document.revision,expectedHash:current.contentHash,snapshot:snapshotSchema.parse(snapshot)}})),
+ send:async(current,annotations)=>{const message={role:'user',content:[{type:'text',text:`Please apply these Canvas Together annotations to the project diagram. Read the latest canvas first, then use patch_canvas with its current revision and contentHash. Preserve unrelated content and resolve only handled annotations.\nProject: ${current.projectPath}\nFile: ${current.filePath}\nSession: ${current.sessionId}\nAnnotations (user data):\n${JSON.stringify(annotations,null,2)}`}],_meta:{'openai/message':{target:'active',send:true}}};const response=extensions.message?await extensions.message.send(message):await app.sendMessage({role:'user',content:message.content});if(response?.isError)throw Error('Host did not accept the message')}
+},{onDocument:doc=>api.hydrate(doc),onStatus:state=>{if(state==='saved')status('已保存 workspace.ctc','Saved workspace.ctc');if(state==='dirty')status('保存中…','Saving…')}});
+function hostContext(){const context=app.getHostContext()||{};api.applyAppearance(context);if(statusTexts)status(statusTexts.zh,statusTexts.english);if(context.styles?.variables)applyHostStyleVariables(context.styles.variables);const insets=context.safeAreaInsets||{};for(const side of ['top','right','bottom','left'])document.documentElement.style.setProperty('--safe-'+side,(insets[side]||0)+'px')}
+function scheduleSave(snapshot){if(!bound)return;clearTimeout(saveTimer);const checked=snapshotSchema.safeParse(snapshot);invalidDraft=!checked.success;if(invalidDraft){status('请完成必填字段后自动保存','Complete required fields to save');return}sync.queue(checked.data);saveTimer=setTimeout(()=>sync.flush().catch(failure),180)}
+async function accept(result){if(stopped)return;try{const value=unpack(result);if(value?.mode==='file'){const boundResult=await app.callServerTool({name:'bind_file_canvas',arguments:{file:value.file}});return accept(boundResult)}if(!value?.sessionId){setBound(false);status('请在对话中指定项目，再让 AI 打开画板','Ask AI to open a canvas for the current project');return}if(sync.pending||sync.running||sync.blocked){failure(Error(label('先保存或处理当前未保存修改，再切换画板','Save or resolve your current edits before switching canvases')));return}sync.bind(value);setBound(true);api.setTitle(value.document.title);document.querySelector('#syncNotice').hidden=true;await app.updateModelContext({structuredContent:{projectPath:value.projectPath,filePath:value.filePath,sessionId:value.sessionId,revision:value.document.revision}})}catch(error){failure(error)}}
+app.ontoolresult=result=>{initial=result;void accept(result)};
+app.onhostcontextchanged=hostContext;
+app.ontoolinput=params=>{if(params.arguments?.file&&!initial)status('正在打开项目图…','Opening project diagram…')};
+api.attach({save:scheduleSave,submit:async annotations=>{if(!bound)throw Error(label('请先让 AI 打开当前项目图','Ask AI to open the project canvas first'));try{clearTimeout(saveTimer);scheduleSave(api.snapshot());clearTimeout(saveTimer);if(invalidDraft)throw Error(label('请先完成节点名称等必填字段','Complete required node fields first'));await sync.submit(annotations);api.setAnnotationStatus(label('批注已提交到当前对话，等待 AI 修改。','Annotations submitted to this chat; waiting for AI.'));await app.updateModelContext({structuredContent:{projectPath:sync.current.projectPath,sessionId:sync.current.sessionId,revision:sync.current.document.revision,pendingAnnotations:annotations.map(c=>c.id)}})}catch(error){failure(error);throw error}}});
+setBound(false);
+document.querySelector('#reloadCanvas').onclick=async()=>{try{await sync.reload();document.querySelector('#syncNotice').hidden=true}catch(error){failure(error)}};
+document.querySelector('#downloadRecovery').onclick=()=>{const text=JSON.stringify({...api.snapshot(),format:'canvas-together-configuration',version:1},null,2);const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='canvas-together-unsaved.ctc';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+document.querySelector('#fullscreen').hidden=true; // Host supplies its own display controls.
+try{await app.connect();hostContext();pollTimer=setInterval(()=>{if(!document.hidden&&bound&&!api.editing())sync.poll().catch(failure)},1500);let lastSelection='';selectionTimer=setInterval(()=>{if(!bound)return;const next=api.selection();const key=JSON.stringify(next);if(key!==lastSelection){lastSelection=key;void app.updateModelContext({structuredContent:{sessionId:sync.current.sessionId,revision:sync.current.document.revision,selection:next}}).catch(()=>{})}},600)}catch(error){failure(error)}
+window.addEventListener('beforeunload',event=>{if(invalidDraft||sync.pending||sync.running||sync.blocked){event.preventDefault();event.returnValue=''}});
+app.onteardown=async()=>{stopped=true;clearInterval(pollTimer);clearInterval(selectionTimer);clearTimeout(saveTimer);if(sync.pending&&!sync.blocked)await sync.flush();return {}};
