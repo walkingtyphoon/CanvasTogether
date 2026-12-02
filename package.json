@@ -1,0 +1,9 @@
+{
+  "name": "tongtu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "同图 — a shared flowchart workspace for people and AI",
+  "scripts": {
+    "test": "node tests/prototype.cjs && node tests/workspace.cjs"
+  }
+}
