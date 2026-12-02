@@ -1,5 +1,7 @@
 # Canvas Together
 
+[![CI](https://github.com/walkingtyphoon/CanvasTogether/actions/workflows/ci.yml/badge.svg)](https://github.com/walkingtyphoon/CanvasTogether/actions/workflows/ci.yml)
+
 **Source-available · Noncommercial use only / 源码可见 · 非商业许可**
 
 在 Codex 对话旁查看项目流程图，选择节点留下批注，让 AI 修改同一份 `.ctc` 文件。
@@ -34,7 +36,7 @@ npm run test:browser
 
 `npm test` 包括原型逻辑、真实临时文件读写、同步竞争条件及真实 MCP stdio 客户端测试。`check:package` 还会从无关工作目录启动自包含打包服务，检查工具发现和 UI 资源。浏览器检查使用真正的 App SDK 桥梁、真实 DOM 与文件服务，但上层宿主是测试模拟器，不调用真实 AI。
 
-`.github/workflows/ci.yml` 为 GitHub Actions 配置 Node 22 / 24 的检查及浏览器测试。配置文件在仓库中不代表已经有远程 CI 运行；需要推送至 GitHub 后观察结果。此项目未自动推送或公开发布。
+`.github/workflows/ci.yml` 为 GitHub Actions 配置 Ubuntu 24.04 上的 Node 22 / 24 检查及浏览器测试。提交后由 push / pull_request 触发检查。最新结果见上方 CI 徽章和仓库 Actions 页面；市场上架是单独的发布流程。
 
 ## 本机验证记录（2026-12-02）
 
@@ -42,7 +44,7 @@ npm run test:browser
 - 已通过 4 项 Chromium 浏览器场景：批注提交和落盘、外部更新、窄屏、冲突恢复、消息拒绝处理。
 - 已验证打包服务可从无关 cwd 启动；安装缓存与构建的服务和 UI 一致。
 - 本地插件 `canvas-together@canvas-together-dev` 已安装并启用。
-- 当前聊天尚未发现新插件工具，真实 Codex 侧边 UI 与完整 AI 往返仍待宿主验收；未观察到远程 CI 运行。
+- 首次本机验收时，聊天尚未发现新插件工具；真实 Codex 侧边 UI 与完整 AI 往返仍待宿主验收。远程 CI 的当前结果见仓库 Actions。
 
 ## 本地安装
 
